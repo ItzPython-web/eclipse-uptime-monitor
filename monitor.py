@@ -50,18 +50,27 @@ def main():
         state = json.loads(STATE_FILE.read_text())
     except (OSError, ValueError):
         state = {}
+    # Older runs could save a false chat result without probing it.
+    if state.get("chat_state_version") != 1 and state.get("vps") is False and state.get("chat") is False:
+        state.pop("chat")
+
     vps = request_ok("https://eclipse.style/api/verify")
-    chat = vps and request_ok("https://eclipse.style/api/health/chat", True)
-    latest = {"vps": vps, "chat": chat}
-    for service in ("vps", "chat"):
-        if not latest[service] and state.get(service) is not False:
-            if service == "chat" and not vps:
-                continue
+    latest = {"vps": vps}
+    chat_status = "skipped (site check failed)"
+    if vps:
+        chat = request_ok("https://eclipse.style/api/health/chat", True)
+        latest["chat"] = chat
+        chat_status = "up" if chat else "down"
+
+    for service, up in latest.items():
+        if not up and state.get(service) is not False:
             notify(service)
+
     state.update(latest)
+    state["chat_state_version"] = 1
     state["last_day"] = datetime.now(timezone.utc).date().isoformat()
     STATE_FILE.write_text(json.dumps(state, sort_keys=True) + "\n")
-    print("VPS:", "up" if vps else "down", "Chat:", "up" if chat else "down")
+    print("VPS:", "up" if vps else "down", "Chat:", chat_status)
 
 
 if __name__ == "__main__":
